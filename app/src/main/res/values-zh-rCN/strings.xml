@@ -18,6 +18,7 @@
     <string name="provider_qwen">通义千问（Qwen）</string>
     <string name="provider_zhipu">智谱 AI（GLM）</string>
     <string name="provider_kimi">Kimi（月之暗面）</string>
+    <string name="provider_tencent">腾讯云</string>
     <string name="provider_gemini">Google Gemini</string>
     <string name="provider_custom">自定义 OpenAI 兼容（Custom）</string>
 

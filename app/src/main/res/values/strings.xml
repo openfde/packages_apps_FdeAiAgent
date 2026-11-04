@@ -18,6 +18,7 @@
     <string name="provider_qwen">Qwen (Tongyi Qianwen)</string>
     <string name="provider_zhipu">Zhipu AI (GLM)</string>
     <string name="provider_kimi">Kimi</string>
+    <string name="provider_tencent">Tencent</string>
     <string name="provider_gemini">Google Gemini</string>
     <string name="provider_custom">Custom (OpenAI compatible)</string>
 
