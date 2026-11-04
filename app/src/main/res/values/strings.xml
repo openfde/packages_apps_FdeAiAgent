@@ -6,6 +6,20 @@
     <string name="status_ready">Ready</string>
     <string name="home_config_entry">Config</string>
 
+    <!-- ================= Session management（会话管理） ================= -->
+    <string name="btn_session">Session manager</string>
+    <string name="session_new">＋ New session</string>
+    <string name="session_history">History sessions</string>
+    <string name="session_empty">No history yet</string>
+    <string name="session_title_default">New session</string>
+    <string name="session_messages_format">%1$d messages</string>
+    <string name="session_switch_toast">Switched to \u201c%1$s\u201d</string>
+    <string name="session_delete_title">Delete session</string>
+    <string name="session_delete_message">Delete the session \u201c%1$s\u201d? Its messages, execution events and result files will be permanently removed.</string>
+    <string name="session_delete">Delete</string>
+    <string name="session_cancel">Cancel</string>
+    <string name="session_not_ready_toast">Session is still loading, please try again shortly.</string>
+
     <!-- ================= ConfigActivity (API Key configuration) ================= -->
     <string name="config_title">API Key Configuration</string>
     <string name="config_section_title">AI Connection</string>
@@ -267,6 +281,7 @@
     <!-- chat window labels -->
     <string name="chat_user_label">Me</string>
     <string name="chat_ai_label">AI</string>
+    <string name="chat_tool_label">Tool</string>
     <string name="chat_failed_suffix"> (failed)</string>
     <string name="svg_phase_idle">Idle</string>
     <string name="svg_phase_executing">Executing…</string>

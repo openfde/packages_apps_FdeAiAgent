@@ -6,6 +6,20 @@
     <string name="status_ready">就绪</string>
     <string name="home_config_entry">配置</string>
 
+    <!-- ================= 会话管理 ================= -->
+    <string name="btn_session">会话管理</string>
+    <string name="session_new">＋ 新会话</string>
+    <string name="session_history">历史会话</string>
+    <string name="session_empty">暂无历史会话</string>
+    <string name="session_title_default">新会话</string>
+    <string name="session_messages_format">%1$d 条消息</string>
+    <string name="session_switch_toast">已切换到会话「%1$s」</string>
+    <string name="session_delete_title">删除会话</string>
+    <string name="session_delete_message">删除会话「%1$s」？该会话的聊天消息、执行事件与结果文件将被永久删除。</string>
+    <string name="session_delete">删除</string>
+    <string name="session_cancel">取消</string>
+    <string name="session_not_ready_toast">会话仍在加载中，请稍后再试。</string>
+
     <!-- ================= ConfigActivity（API Key 配置页） ================= -->
     <string name="config_title">API Key 配置</string>
     <string name="config_section_title">AI 连接配置</string>
@@ -267,6 +281,7 @@
     <!-- 聊天窗口文案 -->
     <string name="chat_user_label">我</string>
     <string name="chat_ai_label">AI</string>
+    <string name="chat_tool_label">工具</string>
     <string name="chat_failed_suffix">（失败）</string>
     <string name="svg_phase_idle">待机</string>
     <string name="svg_phase_executing">执行中…</string>

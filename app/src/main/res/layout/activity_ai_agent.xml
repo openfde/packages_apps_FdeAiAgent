@@ -90,6 +90,18 @@
                 android:gravity="right"
                 android:orientation="horizontal">
 
+                <!-- 会话管理：下拉 = 新会话 + 历史会话（Room 持久化） -->
+                <ImageButton
+                    android:id="@+id/btnSession"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
+                    android:background="@drawable/bg_btn_secondary"
+                    android:contentDescription="@string/btn_session"
+                    android:padding="4dp"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_session"
+                    android:stateListAnimator="@null" />
+
                 <TextView
                     android:id="@+id/tvStatus"
                     android:layout_width="wrap_content"

@@ -1,5 +1,7 @@
 apply plugin: 'com.android.application'
 apply plugin: 'org.jetbrains.kotlin.android'
+// Room 在 Kotlin 源码上做注解处理（编译期生成 Database_Impl / Dao_Impl）
+apply plugin: 'org.jetbrains.kotlin.kapt'
 
 android {
     namespace 'com.fde.aiagent'
@@ -45,6 +47,11 @@ dependencies {
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0'
     implementation 'com.squareup.okhttp3:okhttp:3.5.0'
     implementation 'com.google.code.gson:gson:2.10'
+
+    // Room：历史会话 / 消息 / 执行 / 事件 / 结果文件的本地数据库
+    implementation 'androidx.room:room-runtime:2.6.1'
+    implementation 'androidx.room:room-ktx:2.6.1'
+    kapt 'androidx.room:room-compiler:2.6.1'
 
     // sherpa-onnx 纯离线中文语音识别（AAR 内含 arm64-v8a/armeabi-v7a 原生库 + Java API）
     implementation files('libs/sherpa-onnx-2.0.1.aar')

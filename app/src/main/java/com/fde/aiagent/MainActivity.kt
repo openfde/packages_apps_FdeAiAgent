@@ -2,6 +2,7 @@ package com.fde.aiagent
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -12,10 +13,12 @@ import android.provider.OpenableColumns
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.ArrayAdapter
+import android.widget.BaseAdapter
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
@@ -23,6 +26,8 @@ import android.widget.HorizontalScrollView
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ListView
+import android.widget.PopupWindow
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
@@ -30,11 +35,25 @@ import android.widget.Toast
 import com.fde.aiagent.ai.AiConfig
 import com.fde.aiagent.ai.AiProvider
 import com.fde.aiagent.ai.Attachment
+import com.fde.aiagent.data.AgentRepository
+import com.fde.aiagent.data.db.AgentDatabase
+import com.fde.aiagent.data.db.entity.ConversationEntity
+import com.fde.aiagent.data.db.entity.MessageEntity
+import com.fde.aiagent.data.toAgentEvent
 import com.fde.aiagent.execution.AgentCoordinator
 import com.fde.aiagent.execution.AgentEvent
 import com.fde.aiagent.execution.ExecutionListener
 import com.fde.aiagent.ui.SvgStateRenderer
 import com.fde.aiagent.voice.SherpaVoiceRecognizer
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * FDE AI Agent —— 五层架构的界面入口。
@@ -73,6 +92,22 @@ class MainActivity : Activity(), ExecutionListener {
     private lateinit var btnSend: ImageButton
     private lateinit var attachStrip: HorizontalScrollView
     private lateinit var attachContainer: LinearLayout
+    private lateinit var btnSession: ImageButton
+
+    /** Room 会话仓储：历史会话 / 消息 / 执行 / 事件 / 结果文件都持久化在本地。 */
+    private lateinit var repo: AgentRepository
+
+    /** 主线程协程作用域：会话恢复 / 历史加载等 UI 侧数据库操作。 */
+    private val uiScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+
+    /** 当前活跃会话 id（未清空时一直保留；切换 / 新建后更新并落 SharedPreferences）。 */
+    private var currentConversationId: Long = 0L
+
+    /** 会话是否已从本地库恢复完成（恢复完成前禁用发送，避免未归属会话）。 */
+    private var sessionReady: Boolean = false
+
+    /** 会话管理下拉面板（PopupWindow），null 表示未显示。 */
+    private var sessionPopup: PopupWindow? = null
 
     /** 已选择、等待随指令一起发送的附件（图片 / 文件）。 */
     private val attachments = ArrayList<Attachment>()
@@ -92,6 +127,7 @@ class MainActivity : Activity(), ExecutionListener {
         private const val KEY_BASE_URL = "base_url"
         private const val KEY_PROMPT = "prompt"
         private const val KEY_VOICE_AUTORUN = "voice_autorun"
+        private const val KEY_ACTIVE_CONVERSATION = "active_conversation"
         private const val REQ_RECORD_AUDIO = 1001
         private const val REQ_CONFIG = 1002
         private const val REQ_PICK_IMAGE = 1003
@@ -99,6 +135,9 @@ class MainActivity : Activity(), ExecutionListener {
 
         /** 单次最多附带几个附件。 */
         private const val MAX_ATTACHMENTS = 6
+
+        /** 历史会话回放时，最多回放的事件条数（界面渲染与排序都有限度）。 */
+        private const val MAX_REPLAY_EVENTS = 1200
 
 
         /** 「打开设置页」下拉可选页面：key -> 显示名资源（与 Settings 的 openSettingsPage 保持一致）。 */
@@ -118,6 +157,7 @@ class MainActivity : Activity(), ExecutionListener {
         actionBar?.hide()
         renderer = SvgStateRenderer(this)
         prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        repo = AgentRepository(AgentDatabase.get(this))
         chkAutoRun = findViewById(R.id.chkAutoRun)
         btnVoiceInput = findViewById(R.id.btnVoiceInput)
         tvVoiceStatus = findViewById(R.id.tvVoiceStatus)
@@ -131,6 +171,7 @@ class MainActivity : Activity(), ExecutionListener {
         tvStatus = findViewById(R.id.tvStatus)
         tvModelInfo = findViewById(R.id.tvModelInfo)
         svgView = findViewById(R.id.svgStateView)
+        btnSession = findViewById(R.id.btnSession)
 
         // 设置页选择：wifi/display/sound/apps/storage
 
@@ -168,6 +209,12 @@ class MainActivity : Activity(), ExecutionListener {
 
         coordinator = AgentCoordinator(this)
         coordinator.addListener(this)
+
+        // 会话管理按钮：下拉 = 新会话 + 历史会话（Room 持久化，未清空时当前会话一直保留）
+        btnSession.setOnClickListener { showSessionPopup() }
+
+        // 从本地库恢复上次的当前会话（异步：恢复期间禁用发送）
+        restoreSession()
 
         // 纯离线语音识别：后台预加载 sherpa-onnx 中文模型
         voiceRecognizer = SherpaVoiceRecognizer(this).also { it.load(voiceListener) }
@@ -213,6 +260,8 @@ class MainActivity : Activity(), ExecutionListener {
         coordinator.removeListener(this)
         voiceRecognizer?.release()
         voiceRecognizer = null
+        dismissSessionPopup()
+        uiScope.cancel()
     }
 
     // ---------------- 语音输入（完全离线 · sherpa-onnx 中文识别） ----------------
@@ -339,6 +388,10 @@ class MainActivity : Activity(), ExecutionListener {
     // ---------------- 智能体 ----------------
 
     private fun runAgent() {
+        if (!sessionReady) {
+            toast(getString(R.string.session_not_ready_toast))
+            return
+        }
         val cfg = collectConfig()
         val prompt = editPrompt.text.toString().trim()
         saveSettings()
@@ -460,7 +513,8 @@ class MainActivity : Activity(), ExecutionListener {
 
     /** DeepSeek 风格：有文字或附件时发送按钮可用，否则置灰。 */
     private fun updateSendState() {
-        btnSend.isEnabled = editPrompt.text.toString().isNotBlank() || attachments.isNotEmpty()
+        val hasContent = editPrompt.text.toString().isNotBlank() || attachments.isNotEmpty()
+        btnSend.isEnabled = sessionReady && hasContent
     }
 
     private fun formatSize(bytes: Long): String {
@@ -624,6 +678,218 @@ class MainActivity : Activity(), ExecutionListener {
 
     private fun appendChatAi(text: String, failed: Boolean = false) =
         appendChat(getString(R.string.chat_ai_label), text, failed)
+
+    // ================= 会话管理（Room 持久化历史会话） =================
+
+    /** 冷启动 / 重建时恢复上次的当前会话：存在则回放，否则新建；未清空时当前会话一直保留。 */
+    private fun restoreSession() {
+        uiScope.launch {
+            val savedId = prefs.getLong(KEY_ACTIVE_CONVERSATION, 0L)
+            val cid = withContext(Dispatchers.IO) { repo.restoreOrCreate(savedId) }
+            prefs.edit().putLong(KEY_ACTIVE_CONVERSATION, cid).apply()
+            currentConversationId = cid
+            coordinator.setActiveConversation(cid)
+            presentConversation(cid, toastTitle = null)
+            sessionReady = true
+            updateSendState()
+        }
+    }
+
+    /**
+     * 把某个会话呈现在界面上（回放执行事件重建聊天 SVG + 按 message 表重建运行日志）。
+     * 会复位 renderer 与日志，因此需在主线程调用。
+     */
+    private suspend fun presentConversation(cid: Long, toastTitle: String?) {
+        val msgs = withContext(Dispatchers.IO) { repo.listMessages(cid) }
+        val events = withContext(Dispatchers.IO) { repo.listEvents(cid, MAX_REPLAY_EVENTS) }
+        renderer.reset()
+        events.forEach { event -> runCatching { event.toAgentEvent()?.let { renderer.onEvent(it) } } }
+        rebuildConsole(msgs)
+        tvError.visibility = View.GONE
+        setStatus(getString(R.string.status_ready), R.color.pc_text_secondary)
+        renderSvg()
+        if (!toastTitle.isNullOrBlank()) toast(getString(R.string.session_switch_toast, toastTitle))
+    }
+
+    /** 依据 message 表重建运行日志控制台（与实时 appendChat 的排版一致）。 */
+    private fun rebuildConsole(msgs: List<MessageEntity>) {
+        if (msgs.isEmpty()) {
+            tvLog.setText(getString(R.string.log_waiting))
+            chatEmpty = true
+            return
+        }
+        chatEmpty = false
+        val sb = StringBuilder()
+        for (m in msgs) {
+            val label = when (m.role) {
+                AgentRepository.ROLE_USER -> getString(R.string.chat_user_label)
+                AgentRepository.ROLE_TOOL -> getString(R.string.chat_tool_label)
+                else -> if (m.failed) {
+                    getString(R.string.chat_ai_label) + getString(R.string.chat_failed_suffix)
+                } else {
+                    getString(R.string.chat_ai_label)
+                }
+            }
+            if (sb.isNotEmpty()) sb.append("\n\n")
+            sb.append("── ").append(label).append(" ──\n").append(m.content)
+        }
+        tvLog.setText(sb.toString())
+        svLog.post { svLog.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    /** 新建会话并切换到新会话（旧会话保留在历史里，未清空时会话一直保留）。 */
+    private fun createSession() {
+        uiScope.launch {
+            val cid = withContext(Dispatchers.IO) { repo.createConversation() }
+            prefs.edit().putLong(KEY_ACTIVE_CONVERSATION, cid).apply()
+            currentConversationId = cid
+            coordinator.setActiveConversation(cid)
+            tvLog.setText(getString(R.string.log_waiting))
+            chatEmpty = true
+            renderer.reset()
+            tvError.visibility = View.GONE
+            setStatus(getString(R.string.status_ready), R.color.pc_text_secondary)
+            renderSvg()
+        }
+    }
+
+    /** 切换到历史会话：回放其事件与消息。 */
+    private fun switchConversation(cid: Long) {
+        uiScope.launch {
+            prefs.edit().putLong(KEY_ACTIVE_CONVERSATION, cid).apply()
+            currentConversationId = cid
+            coordinator.setActiveConversation(cid)
+            val stored = withContext(Dispatchers.IO) { repo.getConversation(cid)?.title }.orEmpty()
+            presentConversation(cid, stored.ifBlank { getString(R.string.session_title_default) })
+        }
+    }
+
+    /** 长按历史会话项：确认后删除（会话及其消息 / 执行 / 事件 / 结果文件一起删除）。 */
+    private fun confirmDeleteSession(c: ConversationEntity) {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.session_delete_title)
+            .setMessage(getString(R.string.session_delete_message, sessionTitle(c)))
+            .setNegativeButton(R.string.session_cancel, null)
+            .setPositiveButton(R.string.session_delete) { _, _ -> deleteSession(c.id) }
+            .show()
+    }
+
+    private fun deleteSession(cid: Long) {
+        uiScope.launch {
+            withContext(Dispatchers.IO) { repo.deleteConversation(cid) }
+            if (cid == currentConversationId) {
+                // 删除的是当前会话：自动新建一个接替，保证始终有一个可用的当前会话
+                val newCid = withContext(Dispatchers.IO) { repo.createConversation() }
+                prefs.edit().putLong(KEY_ACTIVE_CONVERSATION, newCid).apply()
+                currentConversationId = newCid
+                coordinator.setActiveConversation(newCid)
+                tvLog.setText(getString(R.string.log_waiting))
+                chatEmpty = true
+                renderer.reset()
+                tvError.visibility = View.GONE
+                setStatus(getString(R.string.status_ready), R.color.pc_text_secondary)
+                renderSvg()
+            }
+        }
+    }
+
+    /** 弹出会话管理面板（下拉 = 新会话 + 历史会话）。 */
+    private fun showSessionPopup() {
+        dismissSessionPopup()
+        val content = LayoutInflater.from(this).inflate(R.layout.popup_session_manager, null)
+        content.findViewById<TextView>(R.id.btnNewSession).setOnClickListener {
+            dismissSessionPopup()
+            createSession()
+        }
+        val popup = PopupWindow(
+            content,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        ).apply {
+            isFocusable = true
+            isOutsideTouchable = true
+            elevation = 8f
+            setOnDismissListener { sessionPopup = null }
+        }
+        sessionPopup = popup
+        // 对齐右侧（避免窄屏下面板伸出屏幕外）
+        content.measure(
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+        )
+        val rightAlign = -maxOf(0, content.measuredWidth - btnSession.width)
+        popup.showAsDropDown(btnSession, rightAlign, 4)
+        refreshSessionPopup(popup)
+    }
+
+    private fun dismissSessionPopup() {
+        sessionPopup?.dismiss()
+        sessionPopup = null
+    }
+
+    /** 加载历史会话列表并绑定到面板；面板若已被关闭则放弃刷新。 */
+    private fun refreshSessionPopup(popup: PopupWindow) {
+        val content = popup.contentView
+        val listView = content.findViewById<ListView>(R.id.lvHistory)
+        uiScope.launch {
+            val convos = withContext(Dispatchers.IO) { repo.listConversations() }
+            val counts = withContext(Dispatchers.IO) {
+                convos.associate { it.id to repo.countMessages(it.id) }
+            }
+            if (sessionPopup !== popup) return@launch
+            content.findViewById<TextView>(R.id.tvSessionEmpty).visibility =
+                if (convos.isEmpty()) View.VISIBLE else View.GONE
+            val adapter = SessionAdapter(convos, counts)
+            listView.adapter = adapter
+            listView.setOnItemClickListener { _, _, position, _ ->
+                dismissSessionPopup()
+                switchConversation(convos[position].id)
+            }
+            listView.setOnItemLongClickListener { _, _, position, _ ->
+                confirmDeleteSession(convos[position])
+                true
+            }
+        }
+    }
+
+    /** 历史会话列表适配器。 */
+    private inner class SessionAdapter(
+        private val items: List<ConversationEntity>,
+        private val counts: Map<Long, Int>,
+    ) : BaseAdapter() {
+        override fun getCount(): Int = items.size
+        override fun getItem(position: Int): ConversationEntity = items[position]
+        override fun getItemId(position: Int): Long = items[position].id
+
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
+            val view = convertView ?: LayoutInflater.from(this@MainActivity)
+                .inflate(R.layout.item_session, parent, false)
+            val c = items[position]
+            view.findViewById<TextView>(R.id.itemTitle).text = sessionTitle(c)
+            view.findViewById<TextView>(R.id.itemMeta).text =
+                getString(
+                    R.string.attachment_meta_format,
+                    relativeTime(c.updatedAt),
+                    getString(R.string.session_messages_format, counts[c.id] ?: 0),
+                )
+            return view
+        }
+    }
+
+    /** 会话标题（未命名时用默认文案）。 */
+    private fun sessionTitle(c: ConversationEntity): String =
+        c.title.ifBlank { getString(R.string.session_title_default) }
+
+    /** 简化的相对时间：当天显示 HH:mm，其余显示 MM-dd。 */
+    private fun relativeTime(ts: Long): String {
+        val now = System.currentTimeMillis()
+        val format = if (now - ts < 24 * 60 * 60 * 1000L) {
+            "HH:mm"
+        } else {
+            "MM-dd"
+        }
+        return SimpleDateFormat(format, Locale.getDefault()).format(Date(ts))
+    }
 
     private fun toast(msg: String) {
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()

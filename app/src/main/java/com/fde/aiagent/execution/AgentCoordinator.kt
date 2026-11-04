@@ -18,6 +18,7 @@ import com.fde.aiagent.ai.ModelPlan
 import com.fde.aiagent.appfunctions.AppFunctionCatalog
 import com.fde.aiagent.appfunctions.AppFunctionDispatcher
 import com.fde.aiagent.appfunctions.FunctionResult
+import com.fde.aiagent.data.AgentRecorder
 import com.fde.aiagent.skill.SkillBuiltins
 import com.fde.aiagent.skill.SkillEngine
 import com.fde.aiagent.skill.SkillRegistry
@@ -52,6 +53,22 @@ class AgentCoordinator(context: Context) {
     private val engine = SkillEngine(appContext, dispatcher, guard, builtins)
     private val running = AtomicBoolean(false)
 
+    /**
+     * 会话持久化记录器：挂在总线上，把所有事件 / 消息 / 执行 / 结果写入 Room。
+     * 由 MainActivity 切换会话时通过 [setActiveConversation] 告知当前会话。
+     */
+    private val recorder = AgentRecorder(appContext).also { bus.addListener(it) }
+
+    /** 当前活跃会话 id（历史切换 / 冷启动恢复后由 UI 设置；<=0 表示尚未就绪，不记录）。 */
+    @Volatile
+    var activeConversationId: Long = 0L
+        private set
+
+    fun setActiveConversation(conversationId: Long) {
+        activeConversationId = conversationId
+        recorder.setConversation(conversationId)
+    }
+
     fun addListener(listener: ExecutionListener) = bus.addListener(listener)
 
     fun removeListener(listener: ExecutionListener) = bus.removeListener(listener)
@@ -76,6 +93,12 @@ class AgentCoordinator(context: Context) {
             try {
                 // 读取附件（图片压缩成 base64 缩图；文本类文件读出内容）——已经发生在 IO 线程
                 val prepared = withContext(Dispatchers.IO) { prepareAttachments(attachments) }
+                // 会话持久化：先建一条 RUNNING 的执行记录，本次请求的所有事件都归属它
+                recorder.beginRun(
+                    conversationId = activeConversationId,
+                    prompt = p,
+                    provider = "${cfg.provider().id}/${cfg.resolvedModel()}",
+                )
                 emit(AgentEvent.UserMessage(p, prepared))
                 emit(AgentEvent.FlowStarted)
 //                emit(AgentEvent.Logged(appContext.getString(R.string.log_run_agent)))
@@ -126,6 +149,9 @@ class AgentCoordinator(context: Context) {
                         }
                         emit(AgentEvent.NodeFinished(planNode.asDone(label)))
 
+                        // 把本次实际要执行的 Skill id 记到这次 run 上
+                        recorder.updateRunSkills(tasks.joinToString(",") { it.skillId })
+
                         if (tasks.isEmpty()) {
                             val msg = appContext.getString(R.string.ai_unknown_tool)
                             emit(AgentEvent.Logged(msg))
@@ -164,6 +190,8 @@ class AgentCoordinator(context: Context) {
                                         appContext.getString(R.string.log_skill_result, result.summary),
                                     ),
                                 )
+                                // 工具执行摘要写入 tool 消息（结果不只存在聊天消息里）
+                                recorder.recordToolSummary(result.summary)
                                 summaries.add(result.summary)
                                 if (result.failed) anyFailed = true
                             }
@@ -420,6 +448,8 @@ class AgentCoordinator(context: Context) {
                     if (fn == null) functionId
                     else if (fn.descRes != 0) appContext.getString(fn.descRes)
                     else fn.description.ifEmpty { fn.id }
+                // 会话持久化：以「执行 xxx」为 prompt 开始记录一次直接执行
+                recorder.beginRun(activeConversationId, fnLabel, "direct:$functionId")
                 // 聊天窗口里以「执行 xxx」作为用户问题
                 emit(AgentEvent.UserMessage(fnLabel))
                 emit(AgentEvent.FlowStarted)
@@ -446,10 +476,12 @@ class AgentCoordinator(context: Context) {
 
                 val fnNode = FlowNode("fn", fnLabel, FlowNodeKind.FUNCTION)
                 emit(AgentEvent.NodeStarted(fnNode.asRunning()))
+                recorder.updateRunSkills(functionId)
                 when (val result = dispatcher.dispatch(fn, params)) {
                     is FunctionResult.Success -> {
                         emit(AgentEvent.NodeFinished(fnNode.asDone(result.displayText)))
                         emit(AgentEvent.Logged(appContext.getString(R.string.log_direct_ok, result.displayText)))
+                        recorder.recordToolSummary(result.displayText)
                         emit(AgentEvent.FlowFinished(result.displayText))
                     }
 
