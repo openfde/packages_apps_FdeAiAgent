@@ -3,6 +3,7 @@ package com.fde.aiagent.ui
 import android.content.Context
 import android.content.res.Configuration
 import com.fde.aiagent.R
+import com.fde.aiagent.ai.PreparedAttachment
 import com.fde.aiagent.execution.AgentEvent
 import com.fde.aiagent.execution.FlowNode
 import com.fde.aiagent.execution.FlowNodeKind
@@ -130,7 +131,10 @@ class SvgStateRenderer(private val context: Context) {
     private sealed class Panel
 
     /** 用户消息（本轮的问题）。 */
-    private class UserPanel(val text: String) : Panel()
+    private class UserPanel(
+        val text: String,
+        val attachments: List<PreparedAttachment> = emptyList(),
+    ) : Panel()
 
     /** 一轮 Skill / AppFunction 执行的状态面板快照。 */
     private class FlowPanel(
@@ -180,7 +184,7 @@ class SvgStateRenderer(private val context: Context) {
                     )
                 }
                 resetCurrent()
-                panels.add(UserPanel(event.text))
+                panels.add(UserPanel(event.text, event.attachments))
             }
 
             is AgentEvent.FlowStarted -> {
@@ -257,6 +261,8 @@ class SvgStateRenderer(private val context: Context) {
         sb.append(".who{display:block;font-size:11px;opacity:.8;margin-bottom:3px;}")
         sb.append(".ai-block{width:100%;}")
         sb.append(".ai-block svg{max-width:100%;height:auto;}")
+        sb.append(".attach-img{display:block;max-width:180px;max-height:180px;border-radius:10px;margin-top:6px;box-shadow:0 1px 4px rgba(0,0,0,.15);}")
+        sb.append(".attach-file{display:inline-flex;align-items:center;margin-top:6px;padding:5px 10px;border-radius:8px;font-size:11px;background:").append(p.pillIdleBg).append(";color:").append(p.pillIdleFg).append(";max-width:100%;}")
         sb.append(".empty{color:").append(p.textSecondary).append(";font-size:13px;padding:18px 4px;}")
         sb.append("</style>")
 
@@ -293,6 +299,16 @@ class SvgStateRenderer(private val context: Context) {
         sb.append("<div class=\"row user\"><div class=\"bubble user\">")
         sb.append("<span class=\"who\">").append(e(context.getString(R.string.chat_user_label))).append("</span>")
         sb.append(e(panel.text))
+        for (att in panel.attachments) {
+            if (att.isImage && !att.dataUri.isNullOrEmpty()) {
+                sb.append("<img class=\"attach-img\" src=\"").append(att.dataUri).append("\"/>")
+            } else {
+                sb.append("<span class=\"attach-file\">")
+                    .append(e(context.getString(R.string.chat_attached_file_prefix)))
+                    .append(e(att.name))
+                    .append("</span>")
+            }
+        }
         sb.append("</div></div>")
     }
 

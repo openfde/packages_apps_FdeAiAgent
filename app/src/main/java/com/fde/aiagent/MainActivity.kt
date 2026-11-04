@@ -3,10 +3,14 @@ package com.fde.aiagent
 import android.Manifest
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.view.KeyEvent
+import android.view.LayoutInflater
 import android.view.View
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -15,13 +19,17 @@ import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.ImageButton
+import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import com.fde.aiagent.ai.AiConfig
 import com.fde.aiagent.ai.AiProvider
+import com.fde.aiagent.ai.Attachment
 import com.fde.aiagent.execution.AgentCoordinator
 import com.fde.aiagent.execution.AgentEvent
 import com.fde.aiagent.execution.ExecutionListener
@@ -62,6 +70,12 @@ class MainActivity : Activity(), ExecutionListener {
     private lateinit var svgView: WebView
     private lateinit var prefs: SharedPreferences
     private lateinit var coordinator: AgentCoordinator
+    private lateinit var btnSend: ImageButton
+    private lateinit var attachStrip: HorizontalScrollView
+    private lateinit var attachContainer: LinearLayout
+
+    /** 已选择、等待随指令一起发送的附件（图片 / 文件）。 */
+    private val attachments = ArrayList<Attachment>()
 
     /** 聊天窗口是否仍显示占位文案（第一条消息起清除）。 */
     private var chatEmpty = true
@@ -80,6 +94,11 @@ class MainActivity : Activity(), ExecutionListener {
         private const val KEY_VOICE_AUTORUN = "voice_autorun"
         private const val REQ_RECORD_AUDIO = 1001
         private const val REQ_CONFIG = 1002
+        private const val REQ_PICK_IMAGE = 1003
+        private const val REQ_PICK_FILE = 1004
+
+        /** 单次最多附带几个附件。 */
+        private const val MAX_ATTACHMENTS = 6
 
 
         /** 「打开设置页」下拉可选页面：key -> 显示名资源（与 Settings 的 openSettingsPage 保持一致）。 */
@@ -103,6 +122,9 @@ class MainActivity : Activity(), ExecutionListener {
         btnVoiceInput = findViewById(R.id.btnVoiceInput)
         tvVoiceStatus = findViewById(R.id.tvVoiceStatus)
         editPrompt = findViewById(R.id.editAgentPrompt)
+        attachStrip = findViewById(R.id.attachStrip)
+        attachContainer = findViewById(R.id.attachContainer)
+        btnSend = findViewById(R.id.btnRunAgent)
         tvLog = findViewById(R.id.tvAgentLog)
         svLog = findViewById(R.id.svLog)
         tvError = findViewById(R.id.tvError)
@@ -123,13 +145,24 @@ class MainActivity : Activity(), ExecutionListener {
 
         editPrompt.setOnKeyListener { v, keyCode, event ->
             if (keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN) {
-                // 处理回车逻辑
-                runAgent()
-                true
+                // Enter 发送，Shift+Enter 换行（同 DeepSeek 网页端）
+                if (event.isShiftPressed) {
+                    false // 交给默认行为插入换行
+                } else {
+                    runAgent()
+                    true
+                }
             } else {
                 false
             }
         }
+
+        // 输入内容变化时刷新发送按钮可用态（有文字或有附件才可发送）
+        editPrompt.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) = updateSendState()
+        })
 
         setupWebView()
 
@@ -139,7 +172,11 @@ class MainActivity : Activity(), ExecutionListener {
         // 纯离线语音识别：后台预加载 sherpa-onnx 中文模型
         voiceRecognizer = SherpaVoiceRecognizer(this).also { it.load(voiceListener) }
 
-        findViewById<Button>(R.id.btnRunAgent).setOnClickListener { runAgent() }
+        btnSend.setOnClickListener { runAgent() }
+        findViewById<ImageButton>(R.id.btnAttachImage).setOnClickListener { pickImage() }
+        findViewById<ImageButton>(R.id.btnAttachFile).setOnClickListener { pickFile() }
+        attachStrip.visibility = View.GONE
+        updateSendState()
         btnVoiceInput.setOnClickListener { toggleVoiceInput() }
         findViewById<ImageButton>(R.id.btnConfig).setOnClickListener {
             startActivityForResult(
@@ -314,11 +351,126 @@ class MainActivity : Activity(), ExecutionListener {
 //            toast(getString(R.string.toast_fill_custom_base_url))
 //            return
 //        }
-        if (prompt.isEmpty()) {
+        if (prompt.isEmpty() && attachments.isEmpty()) {
             toast(getString(R.string.toast_enter_prompt))
             return
         }
-        coordinator.runAgent(cfg, prompt)
+        // 取出附件并清空输入区（消息已进入聊天气泡，图片以缩图形式展示）
+        val atts = ArrayList(attachments)
+        attachments.clear()
+        editPrompt.setText("")
+        refreshAttachStrip()
+        coordinator.runAgent(cfg, prompt, atts)
+    }
+
+    // ---------------- 附件：图片 / 文件选择与预览 ----------------
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != Activity.RESULT_OK) return
+        val uri = data?.data ?: return
+        when (requestCode) {
+            REQ_PICK_IMAGE -> addAttachment(uri, isImage = true)
+            REQ_PICK_FILE -> addAttachment(uri, isImage = false)
+        }
+    }
+
+    /** 打开系统文件选择器挑一张图片（隐藏号码格式来源，兼容各种 ROM）。 */
+    private fun pickImage() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "image/*"
+        }
+        runCatching { startActivityForResult(intent, REQ_PICK_IMAGE) }.onFailure {
+            toast(getString(R.string.toast_no_picker))
+        }
+    }
+
+    /** 打开系统文件选择器挑一个任意文件。 */
+    private fun pickFile() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+        }
+        runCatching { startActivityForResult(intent, REQ_PICK_FILE) }.onFailure {
+            toast(getString(R.string.toast_no_picker))
+        }
+    }
+
+    private fun addAttachment(uri: Uri, isImage: Boolean) {
+        if (attachments.size >= MAX_ATTACHMENTS) {
+            toast(getString(R.string.toast_attach_limit, MAX_ATTACHMENTS))
+            return
+        }
+        // 持久化读取权限（OPEN_DOCUMENT 授予的是临时的，不持久化下次就失效）
+        runCatching {
+            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val mime = runCatching { contentResolver.getType(uri) }.getOrNull()
+        val name = queryDisplayName(uri) ?: uri.lastPathSegment ?: getString(R.string.attachment_unnamed)
+        val size = querySize(uri)
+        attachments.add(Attachment(name, mime.orEmpty(), uri, isImage, size))
+        refreshAttachStrip()
+    }
+
+    private fun queryDisplayName(uri: Uri): String? =
+        runCatching {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        }.getOrNull()
+
+    private fun querySize(uri: Uri): Long =
+        runCatching {
+            contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
+                if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else 0L
+            }
+        }.getOrNull() ?: 0L
+
+    /** 重建附件预览条：图片显示缩略图，文件显示图标 + 名称/大小，均可单独移除。 */
+    private fun refreshAttachStrip() {
+        attachContainer.removeAllViews()
+        val inflater = LayoutInflater.from(this)
+        for (i in attachments.indices) {
+            val att = attachments[i]
+            val chip = inflater.inflate(R.layout.item_attachment, attachContainer, false)
+            val thumb = chip.findViewById<ImageView>(R.id.itemThumb)
+            val name = chip.findViewById<TextView>(R.id.itemName)
+            val meta = chip.findViewById<TextView>(R.id.itemMeta)
+            val remove = chip.findViewById<ImageButton>(R.id.itemRemove)
+
+            if (att.isImage) {
+                runCatching { thumb.setImageURI(att.uri) }
+                thumb.setPadding(0, 0, 0, 0)
+            } else {
+                thumb.setImageResource(R.drawable.ic_file)
+            }
+            name.text = att.name
+            meta.text = getString(R.string.attachment_meta_format, att.kindLabel, formatSize(att.size))
+            remove.setOnClickListener { v ->
+                val idx = attachContainer.indexOfChild(chip)
+                attachments.removeAt(if (idx >= 0) idx else attachments.size - 1)
+                refreshAttachStrip()
+            }
+            attachContainer.addView(chip)
+        }
+        attachStrip.visibility = if (attachments.isEmpty()) View.GONE else View.VISIBLE
+        updateSendState()
+    }
+
+    /** DeepSeek 风格：有文字或附件时发送按钮可用，否则置灰。 */
+    private fun updateSendState() {
+        btnSend.isEnabled = editPrompt.text.toString().isNotBlank() || attachments.isNotEmpty()
+    }
+
+    private fun formatSize(bytes: Long): String {
+        if (bytes <= 0) return getString(R.string.file_size_unknown)
+        val kb = bytes / 1024.0
+        return when {
+            kb >= 1024 -> String.format("%.1f MB", kb / 1024)
+            kb >= 1 -> String.format("%.1f KB", kb)
+            else -> getString(R.string.file_size_b, bytes)
+        }
     }
 
     // ---------------- 执行事件订阅（统一入口） ----------------

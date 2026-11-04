@@ -77,8 +77,13 @@ class AiClient(
     /**
      * 规划入口：给定用户 [prompt] 与可用 [skills]，返回 [ModelPlan.RunSkills]（可能含多个任务）
      * 或 [ModelPlan.Answer]。会根据 [cfg.provider] 自动切换到 OpenAI 兼容或 Gemini 协议。
+     * [attachments] 为随指令一起发送的图片/文件（已读好内容，见 [PreparedAttachment]）。
      */
-    suspend fun plan(prompt: String, skills: List<SkillBrief>): ModelPlan {
+    suspend fun plan(
+        prompt: String,
+        skills: List<SkillBrief>,
+        attachments: List<PreparedAttachment> = emptyList(),
+    ): ModelPlan {
         if (cfg.apiKey.isBlank()) {
             throw IllegalStateException(appContext.getString(R.string.ai_no_api_key))
         }
@@ -88,18 +93,26 @@ class AiClient(
         val toolDef = runSkillTool(skills)
 
         return if (provider.openAiCompatible) {
-            planOpenAi(system, prompt, toolDef)
+            planOpenAi(system, prompt, attachments, toolDef)
         } else {
-            planGemini(system, prompt, toolDef)
+            planGemini(system, prompt, attachments, toolDef)
         }
     }
 
     // ---------------- OpenAI 兼容协议 ----------------
 
-    private suspend fun planOpenAi(system: String, prompt: String, toolDef: JsonObject): ModelPlan {
+    private suspend fun planOpenAi(
+        system: String,
+        prompt: String,
+        attachments: List<PreparedAttachment>,
+        toolDef: JsonObject,
+    ): ModelPlan {
         val url = cfg.resolvedBaseUrl()
         val model = cfg.resolvedModel()
-        val messages = arrayListOf(message("system", system), message("user", prompt))
+        val messages = arrayListOf(
+            message("system", system),
+            userMessageOpenAi(prompt, attachments),
+        )
         log(appContext.getString(R.string.ai_post_log, url, cfg.provider().id, model))
         val completion = completeOpenAi(url, model, messages, listOf(toolDef))
         val choice = completion.getAsJsonArray("choices")?.asSequence()?.firstOrNull()?.asJsonObject
@@ -174,12 +187,17 @@ class AiClient(
 
     // ---------------- Gemini（Google）协议 ----------------
 
-    private suspend fun planGemini(system: String, prompt: String, toolDef: JsonObject): ModelPlan {
+    private suspend fun planGemini(
+        system: String,
+        prompt: String,
+        attachments: List<PreparedAttachment>,
+        toolDef: JsonObject,
+    ): ModelPlan {
         val model = cfg.resolvedModel()
         // Gemini 端点形如 {base}/models/{model}:generateContent?key=xxx
         val url = "${cfg.resolvedBaseUrl()}/models/${model}:generateContent?key=${cfg.apiKey}"
         log(appContext.getString(R.string.ai_post_log, url, "gemini", model))
-        val resp = completeGemini(url, system, prompt, toolDef)
+        val resp = completeGemini(url, system, prompt, attachments, toolDef)
         return parseGeminiResponse(resp)
     }
 
@@ -219,6 +237,7 @@ class AiClient(
         url: String,
         system: String,
         prompt: String,
+        attachments: List<PreparedAttachment>,
         toolDef: JsonObject,
     ): JsonObject = withContext(Dispatchers.IO) {
         val payload = JsonObject()
@@ -230,12 +249,13 @@ class AiClient(
         si.add("parts", siParts)
         payload.add("systemInstruction", si)
 
-        // contents：单轮 user 消息
+        // contents：单轮 user 消息（文本 + 内联图片 + 文件内容）
         val contents = JsonArray()
         val uc = JsonObject()
         uc.addProperty("role", "user")
         val uParts = JsonArray()
-        uParts.add(message("text", prompt))
+        if (prompt.isNotBlank()) uParts.add(message("text", prompt))
+        attachments.forEach { attachPartsInsideGemini(uParts, it) }
         uc.add("parts", uParts)
         contents.add(uc)
         payload.add("contents", contents)
@@ -375,5 +395,60 @@ class AiClient(
     private fun message(role: String, content: String): JsonObject = JsonObject().apply {
         addProperty("role", role)
         addProperty("content", content)
+    }
+
+    // ---------------- 多模态（图片 / 文件）消息构建 ----------------
+
+    /**
+     * OpenAI 兼容协议的 user 消息：无附件时 content 为纯字符串；
+     * 有附件时 content 为 parts 数组（text / image_url），
+     * 图片走 data URL（`data:image/jpeg;base64,xxx`），文件内容/说明走 text part。
+     */
+    private fun userMessageOpenAi(
+        prompt: String,
+        attachments: List<PreparedAttachment>,
+    ): JsonObject = JsonObject().apply {
+        addProperty("role", "user")
+        if (attachments.isEmpty()) {
+            addProperty("content", prompt)
+            return@apply
+        }
+        val parts = JsonArray()
+        if (prompt.isNotBlank()) {
+            parts.add(textPart(prompt))
+        }
+        attachments.forEach { att ->
+            if (att.isImage && !att.dataUri.isNullOrEmpty()) {
+                parts.add(imageUrlPart(att.dataUri))
+            }
+            att.textPart?.let { parts.add(textPart(it)) }
+        }
+        add("content", parts)
+    }
+
+    private fun textPart(text: String): JsonObject = JsonObject().apply {
+        addProperty("type", "text")
+        addProperty("text", text)
+    }
+
+    private fun imageUrlPart(dataUri: String): JsonObject {
+        val url = JsonObject()
+        url.addProperty("url", dataUri)
+        return JsonObject().apply {
+            addProperty("type", "image_url")
+            add("image_url", url)
+        }
+    }
+
+    /** Gemini 协议的 user part：图片 → inlineData（去掉 base64 前缀取数据），文件 → text part。 */
+    private fun attachPartsInsideGemini(parts: JsonArray, att: PreparedAttachment) {
+        if (att.isImage && !att.dataUri.isNullOrEmpty()) {
+            val data = att.dataUri.substringAfter("base64,", att.dataUri)
+            val inline = JsonObject()
+            inline.addProperty("mimeType", att.mimeType.ifEmpty { "image/jpeg" })
+            inline.addProperty("data", data)
+            parts.add(JsonObject().apply { add("inlineData", inline) })
+        }
+        att.textPart?.let { parts.add(message("text", it)) }
     }
 }

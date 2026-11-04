@@ -1,10 +1,18 @@
 package com.fde.aiagent.execution
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import android.util.Log
 import com.fde.aiagent.R
 import com.fde.aiagent.ai.AiClient
 import com.fde.aiagent.ai.AiConfig
+import com.fde.aiagent.ai.Attachment
+import com.fde.aiagent.ai.BASE64_PREFIX
+import com.fde.aiagent.ai.MAX_IMAGE_DIM
+import com.fde.aiagent.ai.MAX_TEXT_READ
+import com.fde.aiagent.ai.PreparedAttachment
 import com.fde.aiagent.ai.SkillBrief
 import com.fde.aiagent.ai.ModelPlan
 import com.fde.aiagent.appfunctions.AppFunctionCatalog
@@ -13,11 +21,13 @@ import com.fde.aiagent.appfunctions.FunctionResult
 import com.fde.aiagent.skill.SkillBuiltins
 import com.fde.aiagent.skill.SkillEngine
 import com.fde.aiagent.skill.SkillRegistry
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 总协调器 —— 把各层串成一条流水线：
@@ -50,9 +60,9 @@ class AgentCoordinator(context: Context) {
 
     // ---------------- 完整智能体执行（含 AI 规划） ----------------
 
-    fun runAgent(cfg: AiConfig, prompt: String) {
+    fun runAgent(cfg: AiConfig, prompt: String, attachments: List<Attachment> = emptyList()) {
         val p = prompt.trim()
-        if (p.isEmpty()) {
+        if (p.isEmpty() && attachments.isEmpty()) {
             emit(AgentEvent.Logged(appContext.getString(R.string.log_enter_instruction)))
             return
         }
@@ -64,7 +74,9 @@ class AgentCoordinator(context: Context) {
         scope.launch {
             var client: AiClient? = null
             try {
-                emit(AgentEvent.UserMessage(p))
+                // 读取附件（图片压缩成 base64 缩图；文本类文件读出内容）——已经发生在 IO 线程
+                val prepared = withContext(Dispatchers.IO) { prepareAttachments(attachments) }
+                emit(AgentEvent.UserMessage(p, prepared))
                 emit(AgentEvent.FlowStarted)
 //                emit(AgentEvent.Logged(appContext.getString(R.string.log_run_agent)))
 
@@ -90,6 +102,7 @@ class AgentCoordinator(context: Context) {
                 val plan = cli.plan(
                     p,
                     skills.map { SkillBrief(it.id, it.description, it.inputSpec()) },
+                    prepared,
                 )
 
                 when (plan) {
@@ -178,6 +191,140 @@ class AgentCoordinator(context: Context) {
                 running.set(false)
             }
         }
+    }
+
+    // ---------------- 附件准备（读取图片 / 文件内容） ----------------
+
+    /**
+     * 把 UI 层的 [Attachment]（只有 URI）读成可发送给模型的 [PreparedAttachment]：
+     *  - 图片：缩放到 [MAX_IMAGE_DIM] 内 → JPEG base64 data URI（同时供聊天窗口内嵌预览）；
+     *  - 文本类文件：读出 UTF-8 内容（最多 [MAX_TEXT_READ] 字节）后连同说明一并携带；
+     *  - 其它二进制文件：只携带文件名 / 类型 / 大小的说明。
+     * 须在 IO 线程调用。
+     */
+    private fun prepareAttachments(attachments: List<Attachment>): List<PreparedAttachment> =
+        attachments.map { prepareOne(it) }
+
+    private fun prepareOne(a: Attachment): PreparedAttachment {
+        return try {
+            if (a.isImage) prepareImage(a) else prepareFile(a)
+        } catch (t: Throwable) {
+            PreparedAttachment(
+                name = a.name,
+                mimeType = a.mimeType,
+                isImage = a.isImage,
+                note = appContext.getString(
+                    R.string.attachment_note_read_failed,
+                    a.name,
+                    t.message ?: appContext.getString(R.string.fn_unknown_error),
+                ),
+            )
+        }
+    }
+
+    private fun prepareImage(a: Attachment): PreparedAttachment {
+        val dataUri = readScaledImage(a.uri) ?: return PreparedAttachment(
+            name = a.name,
+            mimeType = a.mimeType,
+            isImage = true,
+            note = appContext.getString(R.string.ai_image_decode_failed, a.name),
+        )
+        return PreparedAttachment(
+            name = a.name,
+            mimeType = a.mimeType.ifEmpty { "image/jpeg" },
+            isImage = true,
+            dataUri = dataUri,
+        )
+    }
+
+    /** 读取并压缩图片 → `data:image/jpeg;base64,…`；解码失败返回 null。 */
+    private fun readScaledImage(uri: Uri): String? {
+        val cr = appContext.contentResolver
+        // 1) 只读尺寸
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        try {
+            cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        } catch (_: Throwable) {
+            // 无法访问 URI，交给后续的 bounds 检查处理
+        }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > MAX_IMAGE_DIM) sample *= 2
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        val bmp = cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) } ?: return null
+        val out = ByteArrayOutputStream()
+        val ok = bmp.compress(Bitmap.CompressFormat.JPEG, 88, out)
+        bmp.recycle()
+        if (!ok) return null
+        val base64 = android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+        return BASE64_PREFIX + base64
+    }
+
+    private fun prepareFile(a: Attachment): PreparedAttachment {
+        val mime = a.mimeType
+        if (isTextLike(mime)) {
+            val text = readTextFile(a.uri)
+            if (text != null) {
+                return PreparedAttachment(
+                    name = a.name,
+                    mimeType = mime,
+                    isImage = false,
+                    textContent = appContext.getString(R.string.attachment_note_text, a.name) + "\n" + text,
+                )
+            }
+            // 读取失败：退化为只携带说明
+        }
+        return PreparedAttachment(
+            name = a.name,
+            mimeType = mime,
+            isImage = false,
+            note = appContext.getString(
+                R.string.attachment_note_binary,
+                a.name,
+                mime.ifEmpty { appContext.getString(R.string.attachment_type_unknown) },
+                formatSize(a.size),
+            ),
+        )
+    }
+
+    private fun readTextFile(uri: Uri): String? {
+        val cr = appContext.contentResolver
+        return try {
+            cr.openInputStream(uri)?.use { input ->
+                input.readBytes().take(MAX_TEXT_READ).toByteArray().toString(Charsets.UTF_8).trim()
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun isTextLike(mime: String?): Boolean {
+        val m = mime.orEmpty().lowercase()
+        if (m.isEmpty()) return false
+        if (m.startsWith("text/")) return true
+        return m in setOf(
+            "application/json",
+            "application/xml",
+            "application/javascript",
+            "application/x-javascript",
+            "application/x-python",
+            "application/x-yaml",
+            "application/yaml",
+            "application/x-sh",
+            "application/csv",
+            "application/x-java",
+            "application/x-httpd-php",
+            "application/sql",
+        )
+    }
+
+    private fun formatSize(bytes: Long): String {
+        if (bytes <= 0) return "?"
+        val kb = bytes / 1024.0
+        return if (kb >= 1024) String.format("%.1f MB", kb / 1024)
+        else if (kb >= 1) String.format("%.1f KB", kb)
+        else "$bytes B"
     }
 
     // ---------------- 直接（不经过模型）执行单个 AppFunction ----------------

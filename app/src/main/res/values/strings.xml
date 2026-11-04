@@ -93,6 +93,16 @@
     <string name="toast_fill_custom_base_url">Please fill in a custom Base URL</string>
     <string name="toast_enter_prompt">Please enter the agent instruction</string>
 
+    <!-- ================= 附件（图片 / 文件发送） ================= -->
+    <string name="attach_image">Attach an image</string>
+    <string name="attach_file">Attach a file</string>
+    <string name="attachment_thumb">Attachment preview</string>
+    <string name="remove_attachment">Remove</string>
+    <string name="attachment_meta_format">%1$s · %2$s</string>
+    <string name="attachment_unnamed">unnamed file</string>
+    <string name="toast_no_picker">No file picker available on this device</string>
+    <string name="toast_attach_limit">You can attach up to %1$d items</string>
+
     <string name="log_open_image">===== Direct gallery AppFunction call: openImage =====</string>
     <string name="log_open_settings">===== Direct settings AppFunction call: openSettingsPage(%1$s) =====</string>
     <string name="log_voice_input">🎤 Voice input: %1$s</string>
@@ -234,10 +244,18 @@
     <string name="ai_gemini_http_error">Gemini HTTP %1$d: %2$s</string>
     <string name="ai_plan_log">← Model plan: %1$s</string>
     <string name="ai_post_log">→ POST %1$s (provider=%2$s, model=%3$s)</string>
+    <string name="ai_image_decode_failed">Attached image \"%1$s\" could not be decoded (unsupported format?); only its name was sent to the model.</string>
+    <string name="attachment_note_text">Content of the attached file \"%1$s\":</string>
+    <string name="attachment_note_binary">Attached file \"%1$s\" (%2$s, %3$s); its content was not read because it is not a plain-text file.</string>
+    <string name="attachment_note_read_failed">Failed to read the attachment \"%1$s\": %2$s</string>
+    <string name="attachment_type_unknown">unknown type</string>
+    <string name="file_size_unknown">size unknown</string>
+    <string name="file_size_b">%1$d B</string>
+    <string name="chat_attached_file_prefix">📎 </string>
     <string name="ai_prompt_intro">You are an Android agent that understands user intent and plans tasks onto registered Skills.\nAvailable Skills:\n</string>
     <string name="ai_prompt_skill_item">%1$d. %2$s — %3$s\n</string>
     <string name="ai_prompt_skill_params">   Params: %1$s\n</string>
-    <string name="ai_prompt_rules">Rules:\n- Each user instruction maps to one Skill task (skill + inputs): skill must be an id from the list above, inputs follow the declared parameters of that Skill.\n- A single request may contain multiple instructions (e.g. "turn off dark mode and set brightness to maximum"): put every task in the tasks array of the run_skills tool in one call (do not return only the first one, and do not split into multiple turns). Tasks are executed in array order.\n- When skill tasks match, only call the run_skills tool; answer directly only when the user is just chatting, asking questions, or no Skill matches (e.g. "log in", "send a message") — never invent Skills or tools.\n- Try to fill in the inputs completely based on the user wording; use reasonable defaults when important ones are missing; only ask the user to supply when truly missing.\n- Brightness: to set the maximum use action=brighten, step=100; minimum use action=dim, step=100. Volume works the same way: volume_step=100 is maximum.\n- Paths must be absolute paths on the device.</string>
+    <string name="ai_prompt_rules">Rules:\n- Each user instruction maps to one Skill task (skill + inputs): skill must be an id from the list above, inputs follow the declared parameters of that Skill.\n- A single request may contain multiple instructions (e.g. "turn off dark mode and set brightness to maximum"): put every task in the tasks array of the run_skills tool in one call (do not return only the first one, and do not split into multiple turns). Tasks are executed in array order.\n- When skill tasks match, only call the run_skills tool; answer directly only when the user is just chatting, asking questions, or no Skill matches (e.g. "log in", "send a message") — never invent Skills or tools.\n- Try to fill in the inputs completely based on the user wording; use reasonable defaults when important ones are missing; only ask the user to supply when truly missing.\n- Brightness: to set the maximum use action=brighten, step=100; minimum use action=dim, step=100. Volume works the same way: volume_step=100 is maximum.\n- Paths must be absolute paths on the device.\n- The user may attach images or files together with the instruction. Images are provided for visual understanding; for attached files, their content (for plain-text files) or a brief description (for binary files) is included in the user message and can be used as context.\n</string>
     <string name="tool_skill_desc">The Skill id to execute</string>
     <string name="tool_tasks_desc">The list of Skill tasks to execute. Each element is an object with skill and inputs fields, and one user instruction maps to one task. Whenever the request contains executable instructions, you MUST list all tasks here in a single call.</string>
     <string name="tool_run_skill_desc">Execute one or more registered multi-step Skills according to the user instructions (the tasks array can carry multiple instructions in a single call)</string>

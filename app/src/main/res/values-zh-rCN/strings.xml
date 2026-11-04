@@ -93,6 +93,16 @@
     <string name="toast_fill_custom_base_url">请填写自定义 Base URL</string>
     <string name="toast_enter_prompt">请输入智能体指令</string>
 
+    <!-- ================= 附件（图片 / 文件发送） ================= -->
+    <string name="attach_image">发送图片</string>
+    <string name="attach_file">发送文件</string>
+    <string name="attachment_thumb">附件预览</string>
+    <string name="remove_attachment">移除</string>
+    <string name="attachment_meta_format">%1$s · %2$s</string>
+    <string name="attachment_unnamed">未命名文件</string>
+    <string name="toast_no_picker">当前设备没有可用的文件选择器</string>
+    <string name="toast_attach_limit">最多附带 %1$d 个附件</string>
+
     <string name="log_open_image">===== 直接调用相册 AppFunction: openImage =====</string>
     <string name="log_open_settings">===== 直接调用设置 AppFunction: openSettingsPage(%1$s) =====</string>
     <string name="log_voice_input">🎤 语音输入: %1$s</string>
@@ -234,10 +244,18 @@
     <string name="ai_gemini_http_error">Gemini HTTP %1$d: %2$s</string>
     <string name="ai_plan_log">← 模型规划: %1$s</string>
     <string name="ai_post_log">→ POST %1$s (provider=%2$s, model=%3$s)</string>
+    <string name="ai_image_decode_failed">附件图片 \"%1$s\" 解码失败（格式不支持？），只把文件名发给了模型。</string>
+    <string name="attachment_note_text">附带的文件 \"%1$s\" 的内容：</string>
+    <string name="attachment_note_binary">附带的文件 \"%1$s\"（%2$s，%3$s），因不是纯文本文件未读取内容。</string>
+    <string name="attachment_note_read_failed">读取附件 \"%1$s\" 失败：%2$s</string>
+    <string name="attachment_type_unknown">未知类型</string>
+    <string name="file_size_unknown">大小未知</string>
+    <string name="file_size_b">%1$d B</string>
+    <string name="chat_attached_file_prefix">📎 </string>
     <string name="ai_prompt_intro">你是一个 Android 智能体，负责理解用户意图并把任务规划到已注册的 Skill 上执行。\n可用 Skill 如下：\n</string>
     <string name="ai_prompt_skill_item">%1$d. %2$s — %3$s\n</string>
     <string name="ai_prompt_skill_params">   参数: %1$s\n</string>
-    <string name="ai_prompt_rules">规则：\n- 每个用户指令都对应一个 Skill 任务（skill + inputs）：skill 必须是列表中的 id，inputs 按该 Skill 声明的参数填写。\n- 一次请求可能包含多条指令（例如「关闭深色模式并把亮度调到最高」），请把每条指令对应的任务一次性全部放进 run_skills 工具的 tasks 数组返回（不要只返回第一个，也不要拆成多次对话）；执行时会按数组顺序依次执行。\n- 有匹配的 Skill 任务时只调用 run_skills 工具；仅当用户只是闲聊、提问或没有任何 Skill 匹配（例如「需要登录、发消息」这类）时才直接回答，绝对不要编造 Skill 或工具。\n- 根据用户语气把每个任务的 inputs 填全；缺少关键参数时用合理默认值；确实缺失再要求用户补充。\n- 亮度调节：把亮度调到最高用 action=brighten、step=100，调到最低用 action=dim、step=100；音量同理，volume_step=100 为最大。\n- 路径必须是设备上的绝对路径。</string>
+    <string name="ai_prompt_rules">规则：\n- 每个用户指令都对应一个 Skill 任务（skill + inputs）：skill 必须是列表中的 id，inputs 按该 Skill 声明的参数填写。\n- 一次请求可能包含多条指令（例如「关闭深色模式并把亮度调到最高」），请把每条指令对应的任务一次性全部放进 run_skills 工具的 tasks 数组返回（不要只返回第一个，也不要拆成多次对话）；执行时会按数组顺序依次执行。\n- 有匹配的 Skill 任务时只调用 run_skills 工具；仅当用户只是闲聊、提问或没有任何 Skill 匹配（例如「需要登录、发消息」这类）时才直接回答，绝对不要编造 Skill 或工具。\n- 根据用户语气把每个任务的 inputs 填全；缺少关键参数时用合理默认值；确实缺失再要求用户补充。\n- 亮度调节：把亮度调到最高用 action=brighten、step=100，调到最低用 action=dim、step=100；音量同理，volume_step=100 为最大。\n- 路径必须是设备上的绝对路径。\n- 用户可能随指令附带图片或文件：图片用于视觉理解；对于附带的文件，其内容（纯文本文件）或简要说明（二进制文件）会包含在用户消息里，可作为上下文参考。\n</string>
     <string name="tool_skill_desc">要执行的 Skill id</string>
     <string name="tool_tasks_desc">需要执行的 Skill 任务列表；每个元素是一个对象（含 skill 与 inputs 两个字段），一条用户指令对应一个任务。只要请求包含可执行的指令，就必须把所有任务一次性列在这里。</string>
     <string name="tool_run_skill_desc">按用户指令执行一个或多个已注册的多步 Skill（tasks 数组可在一次调用里承载多条指令）</string>
