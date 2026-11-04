@@ -198,7 +198,8 @@ class AgentRecorder(context: Context) : ExecutionListener {
     private fun extractArtifacts(conversationId: Long, runId: Long, text: String) {
         for (m in PATH_REGEX.findAll(text)) {
             val path = m.value.trimEnd('.')
-            val name = path.substringAfterLast('/').ifEmpty { continue }
+            val name = path.substringAfterLast('/')
+            if (name.isEmpty()) continue
             val ext = name.substringAfterLast('.', "").lowercase()
             val kind = if (ext in IMAGE_EXTS) AgentRepository.KIND_IMAGE else AgentRepository.KIND_FILE
             scope.launch {
