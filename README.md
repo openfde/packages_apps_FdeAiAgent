@@ -32,6 +32,7 @@ app/src/main/
 │   ├── file_find/SKILL.md        # 查找文件（DocumentsUI 只读 AppFunction）：按名称/时间过滤条件查找（findFiles）、找大文件（findLargeFiles）、找 N 天未用文件（findUnusedFiles）
 │   └── file_delete/SKILL.md      # 批量删除文件（DocumentsUI）：按名称前缀/后缀删除（deleteFilesByName）、按修改时间删除（deleteFilesByTime）、删除显式路径（deleteFiles）
 │   └── curated_apps/SKILL.md     # FDE 精选应用商店（com.fde.download，FDECuratedApps）：列出精选应用及安装/更新状态（getAvailableApps）、后台下载+静默安装（downloadAndInstallApp）
+│   └── sort_icons/SKILL.md       # 桌面图标排序（com.android.launcher3）：按名称/类型/安装时间重排桌面图标（sortWorkspace）
 ├── assets/sherpa/zh14m/          # 纯离线中文语音识别模型（流式 zipformer，int8）：encoder/decoder/joiner/tokens
 └── java/com/fde/aiagent/
     ├── MainActivity.kt              # 纯 UI：选择供应商/填 key、订阅事件、驱动 SVG/日志/错误提示
@@ -298,6 +299,47 @@ FdeAiAgent 侧消费方接入：
 - 结果文档统一解析：`downloadAndInstallApp` 带 `submitted` / `status` / `message` /
   `version`；`getAvailableApps` 带 `apps`（`getPropertyDocumentArray` 展开的对象数组）与
   `isTruncated`，分发器把每项拼成 `名称(包名) v版本 状态` 返回。
+
+### 2.10 桌面图标排序（sort_icons：sortWorkspace）
+
+桌面 launcher 应用 `com.android.launcher3` 通过其主工程注册的
+`androidx.appfunctions.service.PlatformAppFunctionService` 对外暴露工作区管理
+AppFunction（类全名 `com.android.launcher3.appfunctions.workspace.WorkspaceAppFunctions`，
+参考 `packages/apps/Launcher3/modules/appfunctions/`）。FdeAiAgent 接入其中的
+`sortWorkspace`，并把「排序桌面图标」建模为 Skill `sort_icons`
+（`assets/skills/sort_icons/SKILL.md`）：
+
+- `sortWorkspace`：参数为嵌套对象 `params = { sortBy: { mode: "NAME"|"TYPE"|"TIME" } }`：
+  - `NAME`：按名称做不区分大小写的字母序；
+  - `TYPE`：按类型分组（应用 → 快捷方式 → 文件夹 → 小部件），组内按名称；
+  - `TIME`：按安装时间倒序（最新安装在前），安装时间未知的排最后。
+  排序只作用于桌面（工作区）图标，Dock / 热座（Hotseat）保持不变，图标按左上→右下
+  重新整齐铺回各屏网格并尊重小部件跨格占位（实现见 Launcher3 的 `WorkspaceSorter.kt`）。
+
+FdeAiAgent 侧消费方接入：
+
+- `AppFunctionCatalog` 增加 `SORT_WORKSPACE` 目录项（完整 ID
+  `com.android.launcher3.appfunctions.workspace.WorkspaceAppFunctions#sortWorkspace`，
+  包名 `com.android.launcher3`、服务名 `androidx.appfunctions.service.PlatformAppFunctionService`）；
+- 由于该函数的参数是**嵌套对象**，`AppFunctionDispatcher` 对 `sortWorkspace` 专门把扁平的
+  `mode` 入参归一化（大小写 / 中文：`按名称`/`time` 等均可识别）后，用 `setPropertyDocument`
+  按 `params → sortBy → mode` 逐层构造成子文档再下发（与平台侧 removeItem 的 `target`
+  参数在反序列化上等价）；
+- 结果文档（`SortWorkspaceResponse`）带 `success`（Boolean）/ `message`（摘要），分发器
+  将 `success=false` 识别为失败，成功时把排序方式与 message 拼进可读中文结果返回。
+
+命令行等价用法：
+```
+cmd app_function execute-app-function --brief-yaml \
+  --package com.android.launcher3 \
+  --function 'com.android.launcher3.appfunctions.workspace.WorkspaceAppFunctions#sortWorkspace' \
+  --parameters '{"params":{"sortBy":{"mode":"TIME"}}}'
+```
+
+注意：Launcher3 侧 `sortWorkspace` 是新合入的 AppFunction，需要重新编译 Launcher3，让
+appfunctions 的 KSP 重新生成 `$WorkspaceAppFunctions_AppFunctionInvoker` /
+`app_functions*.xml`（当前中间产物是合并前生成的，尚未包含该函数），否则平台侧找不到
+该函数 ID。
 
 ## 3. 一次「打开图片」的执行时序
 

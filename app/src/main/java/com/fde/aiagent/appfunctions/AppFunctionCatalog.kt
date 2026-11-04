@@ -46,6 +46,15 @@ object AppFunctionCatalog {
     const val FUNC_DOWNLOAD_AND_INSTALL_APP =
         "com.fde.download.appfunctions.CuratedAppsAppFunctions#downloadAndInstallApp"
 
+    // Launcher3（http://packages/apps/Launcher3/modules/appfunctions）通过其主工程的
+    // PlatformAppFunctionService（androidx.appfunctions-service，见 Launcher3
+    // AndroidManifest.xml 注册）对外暴露工作区（WorkspaceAppFunctions）能力。
+    // 函数标识符为 KSP 生成的「类全名#函数名」完整 ID。
+    const val LAUNCHER_PACKAGE = "com.android.launcher3"
+    const val LAUNCHER_SERVICE = "androidx.appfunctions.service.PlatformAppFunctionService"
+    const val FUNC_SORT_WORKSPACE =
+        "com.android.launcher3.appfunctions.workspace.WorkspaceAppFunctions#sortWorkspace"
+
     const val FUNC_OPEN_IMAGE = "openImage"
     const val FUNC_PLAY_VIDEO = "playVideo"
     const val FUNC_EDIT_IMAGE = "editImage"
@@ -571,6 +580,33 @@ object AppFunctionCatalog {
         requiredParams = listOf(),
     )
 
+    /**
+     * 排序桌面图标（sortWorkspace，com.android.launcher3 工作区 AppFunction）。按所选排序方式
+     * 重排桌面（工作区）上的图标并重新铺到各屏网格上，Dock（Hotseat）保持不变：
+     *  - mode=NAME：按名称做不区分大小写的字母序；
+     *  - mode=TYPE：按类型分组（应用 → 快捷方式 → 文件夹 → 小部件），组内按名称字母序；
+     *  - mode=TIME：按安装时间倒序（最新安装在前），安装时间未知的排最后。
+     * 功能定义见 Launcher3 的
+     * `modules/appfunctions/.../workspace/WorkspaceAppFunctions.kt#sortWorkspace`。
+     */
+    val SORT_WORKSPACE = AppFunction(
+        id = FUNC_SORT_WORKSPACE,
+        packageName = LAUNCHER_PACKAGE,
+        serviceName = LAUNCHER_SERVICE,
+        description = "排序桌面图标（sortWorkspace，com.android.launcher3）：按名称（NAME）、类型（TYPE）或安装时间（TIME）排序桌面图标",
+        descRes = R.string.appfunc_desc_sort_workspace,
+        schemaJson = """
+            {
+              "type": "object",
+              "properties": {
+                "mode": { "type": "string", "description": "排序方式：NAME（按名称字母序）/ TYPE（按类型，应用→快捷方式→文件夹→小部件，组内按名称）/ TIME（按安装时间，最新在前），大小写不敏感" }
+              },
+              "required": ["mode"]
+            }
+        """.trimIndent(),
+        requiredParams = listOf("mode"),
+    )
+
     val ALL: List<AppFunction> = listOf(
         OPEN_IMAGE, PLAY_VIDEO, EDIT_IMAGE,
         OPEN_SETTINGS_PAGE, ADJUST_BRIGHTNESS,
@@ -579,6 +615,7 @@ object AppFunctionCatalog {
         FIND_FILES, DELETE_FILES_BY_NAME, DELETE_FILES_BY_TIME,
         FIND_LARGE_FILES, FIND_UNUSED_FILES, DELETE_FILES,
         GET_AVAILABLE_APPS, DOWNLOAD_AND_INSTALL_APP,
+        SORT_WORKSPACE,
     )
 
     private val byId: Map<String, AppFunction> = ALL.associateBy { it.id }

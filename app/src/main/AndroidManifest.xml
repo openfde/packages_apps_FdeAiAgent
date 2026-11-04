@@ -20,11 +20,14 @@
             android:name=".MainActivity"
             android:exported="true">
 
-            <layout
+             <layout
                 android:defaultHeight="713dp"
                 android:defaultWidth="412dp"
                 android:minHeight="713dp"
-                android:minWidth="412dp" />
+                android:minWidth="412dp"
+                android:isAdjust="false"
+                android:maxHeight="713dp"
+                android:maxWidth="412dp"/>
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
 
