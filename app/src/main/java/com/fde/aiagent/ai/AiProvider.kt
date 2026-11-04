@@ -60,6 +60,13 @@ enum class AiProvider(
         defaultModel = "gemini-2.5-flash",
         openAiCompatible = false,
     ),
+    FDE(
+        id = "fde",
+        labelRes = R.string.provider_custom,
+        apiUrl = "https://aiapi.phytium.com.cn/v1/chat/completions",
+        defaultModel = "DeepSeek-V4-Flash",
+        openAiCompatible = true,
+    ),
     /** 任意 OpenAI 兼容端点（baseUrl / 模型由用户在界面上填写）。 */
  ;
 
