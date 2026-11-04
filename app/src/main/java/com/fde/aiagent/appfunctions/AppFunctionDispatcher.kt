@@ -51,12 +51,30 @@ class AppFunctionDispatcher(
             )
             // 数字参数（如 adjustBrightness 的 step）需要以 Long 属性下发，Settings 侧通过
             // getPropertyLongArray 读取；纯字符串参数保持 setPropertyString。
-            params.forEach { (key, value) ->
-                val longValue = value.trim().toLongOrNull()
-                if (longValue != null) {
-                    documentBuilder.setPropertyLong(key, longValue)
-                } else {
-                    documentBuilder.setPropertyString(key, value)
+            // Launcher3 的 sortWorkspace 参数是嵌套对象（SortWorkspaceParamsSpec =
+            // { sortBy: { mode: "NAME" } }），需要以子文档（setPropertyDocument）逐层下发，
+            // 与 removeItem 的 target 参数在平台上等价。
+            if (fn.id == AppFunctionCatalog.FUNC_SORT_WORKSPACE) {
+                val mode = normalizeSortMode(params["mode"] ?: "")
+                val sortByDoc = GenericDocument.Builder<GenericDocument.Builder<*>>(
+                    /* namespace = */ fn.packageName,
+                    /* id = */ "sortBy",
+                    /* schemaType = */ "SortModeSpec",
+                ).setPropertyString("mode", mode).build()
+                val paramsDoc = GenericDocument.Builder<GenericDocument.Builder<*>>(
+                    /* namespace = */ fn.packageName,
+                    /* id = */ "params",
+                    /* schemaType = */ "SortWorkspaceParamsSpec",
+                ).setPropertyDocument("sortBy", sortByDoc).build()
+                documentBuilder.setPropertyDocument("params", paramsDoc)
+            } else {
+                params.forEach { (key, value) ->
+                    val longValue = value.trim().toLongOrNull()
+                    if (longValue != null) {
+                        documentBuilder.setPropertyLong(key, longValue)
+                    } else {
+                        documentBuilder.setPropertyString(key, value)
+                    }
                 }
             }
             val parameters = documentBuilder.build()
@@ -151,15 +169,24 @@ class AppFunctionDispatcher(
             val hasOkProp = names.contains("ok")
             val ok = if (hasOkProp) runCatching { doc.getPropertyBoolean("ok") }.getOrNull() else null
             val error = runCatching { doc.getPropertyString("error") }.getOrNull()
+            // Launcher3 sortWorkspace 的 SortWorkspaceResponse：带 success（Boolean）与
+            // message（结果摘要）；失败时 success=false、errorCode=INVALID_PARAMETERS。
+            val success = if (names.contains("success")) {
+                runCatching { doc.getPropertyBoolean("success") }.getOrNull()
+            } else {
+                null
+            }
 
-            if (ok == false || !error.isNullOrEmpty()) {
+            if (ok == false || success == false || !error.isNullOrEmpty()) {
+                val failDetail = error?.takeIf { it.isNotEmpty() }
+                    ?: resultMessage?.takeIf { it.isNotEmpty() }
+                    ?: context.getString(R.string.fn_unknown_error)
                 return FunctionResult.Failure(
                     displayText = context.getString(
                         R.string.fn_failed_text,
                         fn.id,
                         fn.packageName,
-                        (error?.takeIf { it.isNotEmpty() }
-                            ?: context.getString(R.string.fn_unknown_error)) +
+                        failDetail +
                             (status?.let { context.getString(R.string.fn_status_suffix, it) } ?: ""),
                     ),
                 )
@@ -168,8 +195,13 @@ class AppFunctionDispatcher(
             FunctionResult.Success(
                 displayText = buildString {
                     append(context.getString(R.string.fn_invoked_text, fn.packageName, fn.id, fn.serviceName))
-                    if (status != null) append(context.getString(R.string.fn_status_returned, status))
-                    else append(context.getString(R.string.fn_no_status))
+                    if (fn.id == AppFunctionCatalog.FUNC_SORT_WORKSPACE) {
+                        // SortWorkspaceResponse 不带 status，改为展示按哪种方式排序。
+                        append(context.getString(R.string.fn_sort_mode, sortModeLabel(normalizeSortMode(params["mode"] ?: ""))))
+                    } else {
+                        if (status != null) append(context.getString(R.string.fn_status_returned, status))
+                        else append(context.getString(R.string.fn_no_status))
+                    }
                     if (before != null && after != null) {
                         append(context.getString(R.string.fn_before_after, before, after))
                     }
@@ -229,7 +261,16 @@ class AppFunctionDispatcher(
                         }
                     }
                     resultMessage?.takeIf { it.isNotEmpty() }?.let {
-                        append(context.getString(R.string.fn_result_message, it))
+                        append(
+                            context.getString(
+                                if (fn.id == AppFunctionCatalog.FUNC_SORT_WORKSPACE) {
+                                    R.string.fn_sort_message
+                                } else {
+                                    R.string.fn_result_message
+                                },
+                                it,
+                            ),
+                        )
                     }
                     outputPath?.takeIf { it.isNotEmpty() }?.let { append(context.getString(R.string.fn_output_path, it)) }
                 },
@@ -299,5 +340,23 @@ class AppFunctionDispatcher(
                 }
             },
         )
+    }
+
+    /**
+     * 把模型 / 用户提供的排序方式归一化为 Launcher3 `SortModeSpec` 的大写枚举
+     * （NAME / TYPE / TIME），兼容中文说法与小写形式。
+     */
+    private fun normalizeSortMode(raw: String): String = when (raw.trim().lowercase()) {
+        "name", "名称", "名字", "按名称", "按名字" -> "NAME"
+        "type", "类型", "按类型" -> "TYPE"
+        "time", "时间", "安装时间", "按时间", "按安装时间" -> "TIME"
+        else -> raw.trim().uppercase()
+    }
+
+    /** 把归一化后的排序方式映射为可读的中文标签。 */
+    private fun sortModeLabel(mode: String): String = when (mode) {
+        "TYPE" -> context.getString(R.string.fn_sort_mode_type)
+        "TIME" -> context.getString(R.string.fn_sort_mode_time)
+        else -> context.getString(R.string.fn_sort_mode_name)
     }
 }
