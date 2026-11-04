@@ -109,6 +109,7 @@
                     android:background="@drawable/bg_chip"
                     android:gravity="center"
                     android:paddingStart="14dp"
+                    android:layout_marginStart="16dp"
                     android:paddingEnd="14dp"
                     android:text="@string/status_ready"
                     android:textColor="@color/pc_primary"
