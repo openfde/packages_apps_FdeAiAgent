@@ -142,6 +142,7 @@
     <string name="log_run_exception">✖ 运行异常: %1$s</string>
     <string name="flow_failed_exception">运行异常: %1$s</string>
     <string name="log_direct_function">===== 直接调用 AppFunction: %1$s =====</string>
+    <string name="log_model_direct">→ 模型直接回答：%1$s</string>
     <string name="flow_failed_unknown_function">未知 AppFunction: %1$s</string>
     <string name="check_node_label">权限检查（PermissionGuard）</string>
     <string name="check_node_done">AppFunctions 可用（权限守卫通过）</string>
@@ -295,7 +296,10 @@
     <string name="svg_legend_skipped">跳过</string>
     <string name="svg_empty">" 暂无执行记录，运行一次任务后展示结果。"</string>
     <string name="svg_error_banner">错误提示</string>
-    <string name="svg_log_box">运行日志（尾部）</string>
+    <string name="svg_log_box">执行过程</string>
+    <string name="svg_log_done">✔ 完成：%1$s</string>
+    <string name="svg_expand">展开</string>
+    <string name="svg_collapse">收起</string>
     <string name="svg_status_pending">等待</string>
     <string name="svg_status_running">执行中</string>
     <string name="svg_status_done">成功</string>

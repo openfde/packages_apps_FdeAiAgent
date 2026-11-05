@@ -608,9 +608,15 @@ class MainActivity : Activity(), ExecutionListener {
     }
 
     private fun renderSvg() {
+        // SVG 面板宽度跟随 WebView 视口（CSS px ≈ dp），窗口越宽面板越宽
+        val density = resources.displayMetrics.density
+        val cssWidth = (svgView.width.toFloat() / density).toInt().coerceAtLeast(320)
+        renderer.flowWidth = cssWidth
         val bg = renderer.canvasColor
         val html =
-            "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>html,body{margin:0;padding:0;background:$bg;}</style></head>" +
+            "<!DOCTYPE html><html><head><meta charset=\"utf-8\">" +
+                "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">" +
+                "<style>html,body{margin:0;padding:0;background:$bg;}</style></head>" +
                 "<body>${renderer.render()}</body></html>"
         svgView.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
     }
@@ -629,6 +635,19 @@ class MainActivity : Activity(), ExecutionListener {
             @Suppress("DEPRECATION")
             layoutAlgorithm = WebSettings.LayoutAlgorithm.SINGLE_COLUMN
         }
+        // SVG 面板内「展开/收起」胶囊 → 主线程切换折叠状态并整体重绘（内容自然向下展开/收起）
+        svgView.addJavascriptInterface(
+            object : Any() {
+                @android.webkit.JavascriptInterface
+                fun onFlowToggle(panelId: String, blockKey: String) {
+                    runOnUiThread {
+                        renderer.toggleBlock(panelId, blockKey)
+                        renderSvg()
+                    }
+                }
+            },
+            "FdeBridge",
+        )
         // 每次渲染完成后可靠地滑到最底部，保证最新的一问一答可见；
         // 再延迟一次是覆盖页面加载后 / 布局重排导致的高度变化。
         svgView.webViewClient = object : WebViewClient() {
