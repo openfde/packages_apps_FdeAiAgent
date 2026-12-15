@@ -105,7 +105,10 @@ class AgentRecorder(context: Context) : ExecutionListener {
                 recordEvent(c, event, event.node.id, event.node.label, event.node.kind, event.node.status.name, event.node.output)
             }
 
-            is AgentEvent.NodeSkipped -> recordEvent(c, event, event.node.id, event.node.label, event.node.kind, event.node.status.name, event.node.output)
+            is AgentEvent.NodeSkipped -> {
+                // 被跳过的流程不落库（面板也不展示，见 SvgStateRenderer），避免历史里出现无关流程噪音
+                // （历史库中可能还留有旧数据，回放时 renderer 会将其从节点表移除）
+            }
 
             is AgentEvent.NodeFailed -> recordEvent(c, event, event.node.id, event.node.label, event.node.kind, event.node.status.name, event.error)
 

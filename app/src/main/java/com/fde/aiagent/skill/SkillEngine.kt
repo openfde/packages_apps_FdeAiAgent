@@ -14,7 +14,6 @@ import com.fde.aiagent.execution.PermissionGuard
 import com.fde.aiagent.execution.asDone
 import com.fde.aiagent.execution.asFailed
 import com.fde.aiagent.execution.asRunning
-import com.fde.aiagent.execution.asSkipped
 import java.util.concurrent.atomic.AtomicInteger
 
 /** Skill 执行结果。 */
@@ -61,12 +60,7 @@ class SkillEngine(
             )
 
             if (!evalWhen(step.runWhen, input, outputs)) {
-                bus.publish(AgentEvent.NodeSkipped(node.asSkipped()))
-                bus.publish(
-                    AgentEvent.Logged(
-                        appContext.getString(R.string.log_skip_step, step.id, step.runWhen),
-                    ),
-                )
+                // 条件不满足：整个步骤静默跳过，不展示、不落库，避免无关流程噪音
                 continue
             }
 

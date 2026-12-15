@@ -142,6 +142,7 @@
     <string name="log_run_exception">✖ Run exception: %1$s</string>
     <string name="flow_failed_exception">Run exception: %1$s</string>
     <string name="log_direct_function">===== Direct AppFunction call: %1$s =====</string>
+    <string name="log_model_direct">→ Model answered directly: %1$s</string>
     <string name="flow_failed_unknown_function">Unknown AppFunction: %1$s</string>
     <string name="check_node_label">Permission check (PermissionGuard)</string>
     <string name="check_node_done">AppFunctions available (permission guard passed)</string>
@@ -295,7 +296,10 @@
     <string name="svg_legend_skipped">Skipped</string>
     <string name="svg_empty">" No execution records. Run a task to see the answer."</string>
     <string name="svg_error_banner">Error</string>
-    <string name="svg_log_box">Run Log (tail)</string>
+    <string name="svg_log_box">Process</string>
+    <string name="svg_log_done">✔ Finished: %1$s</string>
+    <string name="svg_expand">Expand</string>
+    <string name="svg_collapse">Collapse</string>
     <string name="svg_status_pending">Pending</string>
     <string name="svg_status_running">Running</string>
     <string name="svg_status_done">Succeeded</string>

@@ -132,7 +132,7 @@ class AgentCoordinator(context: Context) {
                     is ModelPlan.Answer -> {
                         // model 直接回答：不调度任何 Skill / AppFunction，
                         // 以 Answered 事件驱动 SVG 面板展示回答结果卡片。
-                        emit(AgentEvent.Logged("← ${plan.text}"))
+                        emit(AgentEvent.Logged(appContext.getString(R.string.log_model_direct, plan.text)))
                         emit(AgentEvent.Answered(plan.text))
                     }
 
