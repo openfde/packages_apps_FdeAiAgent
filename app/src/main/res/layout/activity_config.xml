@@ -18,6 +18,7 @@
         android:background="@color/pc_header_bg"
         android:gravity="center_vertical"
         android:orientation="horizontal"
+        android:visibility="gone"
         android:paddingStart="20dp"
         android:paddingEnd="20dp">
 

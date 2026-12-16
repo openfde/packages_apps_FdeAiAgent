@@ -53,12 +53,26 @@ enum class AiProvider(
         defaultModel = "Kimi K3",
         openAiCompatible = true,
     ),
+    TENCENT(
+        id = "tencent",
+        labelRes = R.string.provider_tencent,
+        apiUrl = "https://tokenhub.tencentmaas.com/v1/chat/completions",
+        defaultModel = "deepseek/deepseek-flash",
+        openAiCompatible = true,
+    ),
     GEMINI(
         id = "gemini",
         labelRes = R.string.provider_gemini,
         apiUrl = "https://generativelanguage.googleapis.com/v1beta",
         defaultModel = "gemini-2.5-flash",
         openAiCompatible = false,
+    ),
+    FDE(
+        id = "fde",
+        labelRes = R.string.provider_custom,
+        apiUrl = "https://aiapi.phytium.com.cn/v1/chat/completions",
+        defaultModel = "Qwen3.8-27B",
+        openAiCompatible = true,
     ),
     /** 任意 OpenAI 兼容端点（baseUrl / 模型由用户在界面上填写）。 */
  ;

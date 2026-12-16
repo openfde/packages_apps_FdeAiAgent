@@ -1,5 +1,7 @@
 package com.fde.aiagent.execution
 
+import com.fde.aiagent.ai.PreparedAttachment
+
 /**
  * 统一的执行事件模型。
  *
@@ -13,7 +15,10 @@ sealed interface AgentEvent {
     data object FlowStarted : AgentEvent
 
     /** 本轮用户输入的问题（驱动聊天窗口展示用户气泡 / 一问一答）。 */
-    data class UserMessage(val text: String) : AgentEvent
+    data class UserMessage(
+        val text: String,
+        val attachments: List<PreparedAttachment> = emptyList(),
+    ) : AgentEvent
 
     /** 某个流程节点开始执行（携带处于 RUNNING 状态的节点）。 */
     data class NodeStarted(val node: FlowNode) : AgentEvent

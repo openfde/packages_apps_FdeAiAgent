@@ -39,6 +39,12 @@ android_app {
         "kotlinx-coroutines-core",
 		"kotlin-stdlib",
         "sherpa-onnx-lib",
+        // Room：历史会话 / 消息 / 执行 / 事件 / 结果文件的本地数据库（Room 编译期 KSP/APT 由插件驱动）
+        "androidx.room_room-runtime",
+        "androidx.room_room-ktx",
+    ],
+    plugins: [
+        "androidx.room_room-compiler-plugin",
     ],
 	manifest: "app/src/main/AndroidManifest.xml",
 }

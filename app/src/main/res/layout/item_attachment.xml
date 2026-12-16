@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 附件预览 chip：缩略图（图片）或文件图标 + 名称/大小 + 移除按钮 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:layout_marginEnd="8dp"
+    android:background="@drawable/bg_attach_chip"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:padding="5dp">
+
+    <ImageView
+        android:id="@+id/itemThumb"
+        android:layout_width="42dp"
+        android:layout_height="42dp"
+        android:contentDescription="@string/attachment_thumb"
+        android:padding="2dp"
+        android:scaleType="centerCrop"
+        android:src="@drawable/ic_file" />
+
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="8dp"
+        android:gravity="center_vertical"
+        android:orientation="vertical"
+        android:paddingEnd="4dp">
+
+        <TextView
+            android:id="@+id/itemName"
+            android:layout_width="96dp"
+            android:layout_height="wrap_content"
+            android:ellipsize="middle"
+            android:maxLines="1"
+            android:textColor="@color/pc_text_regular"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/itemMeta"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:maxLines="1"
+            android:textColor="@color/pc_text_secondary"
+            android:textSize="10sp" />
+    </LinearLayout>
+
+    <ImageButton
+        android:id="@+id/itemRemove"
+        android:layout_width="20dp"
+        android:layout_height="20dp"
+        android:background="@drawable/bg_icon_btn"
+        android:contentDescription="@string/remove_attachment"
+        android:padding="4dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_close"
+        android:stateListAnimator="@null" />
+</LinearLayout>

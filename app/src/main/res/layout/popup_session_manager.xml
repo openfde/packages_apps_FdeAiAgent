@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+ 会话管理下拉面板（点击首页「会话管理」按钮弹出）：
+   - 顶部「＋ 新会话」：新建会话并切换到新会话；
+   - 中部标头「历史会话」；
+   - 底部滚动列表：点选进入历史会话，长按删除该会话。
+ 所有文案均来自 @string/…，自动适配中英文与深色模式。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/sessionPopupRoot"
+    android:layout_width="300dp"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_panel"
+    android:elevation="8dp"
+    android:orientation="vertical"
+    android:paddingVertical="6dp">
+
+    <!-- ＋ 新会话 -->
+    <TextView
+        android:id="@+id/btnNewSession"
+        android:layout_width="match_parent"
+        android:layout_height="40dp"
+        android:background="@drawable/bg_menu_item"
+        android:gravity="center_vertical"
+        android:paddingStart="14dp"
+        android:paddingEnd="14dp"
+        android:text="@string/session_new"
+        android:textColor="@color/pc_primary"
+        android:textSize="14sp"
+        android:textStyle="bold" />
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_marginTop="4dp"
+        android:layout_marginBottom="4dp"
+        android:background="@color/pc_divider" />
+
+    <!-- 历史会话标头 -->
+    <TextView
+        android:id="@+id/tvHistoryLabel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingStart="14dp"
+        android:paddingTop="4dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="6dp"
+        android:text="@string/session_history"
+        android:textColor="@color/pc_text_secondary"
+        android:textSize="12sp" />
+
+    <!-- 历史会话列表（长按删除） -->
+    <ListView
+        android:id="@+id/lvHistory"
+        android:layout_width="match_parent"
+        android:layout_height="330dp"
+        android:background="@android:color/transparent"
+        android:divider="@android:color/transparent"
+        android:dividerHeight="0dp"
+        android:fadeScrollbars="false"
+        android:scrollbars="vertical"
+        android:scrollbarStyle="outsideOverlay" />
+
+    <!-- 空历史提示（有历史时隐藏） -->
+    <TextView
+        android:id="@+id/tvSessionEmpty"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingStart="14dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="10dp"
+        android:text="@string/session_empty"
+        android:textColor="@color/pc_text_secondary"
+        android:textSize="12sp"
+        android:visibility="gone" />
+</LinearLayout>
